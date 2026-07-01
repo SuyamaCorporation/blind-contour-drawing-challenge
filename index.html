@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>盲線ドローイング チャレンジ タイマー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #faf7f2; }
+  #drawCanvas { cursor: crosshair; touch-action: none; }
+  #silhouetteCanvas { pointer-events: none; }
+  .timer-ring { transition: stroke-dashoffset 1s linear; }
+  .btn-primary { background: #2d3748; color: white; }
+  .btn-primary:hover { background: #1a202c; }
+  .difficulty-btn.active { background: #553c9a; color: white; }
+</style>
+</head>
+<body class="min-h-screen flex flex-col items-center" style="font-family: 'Georgia', serif;">
+
+<header class="w-full py-4 px-6 flex items-center gap-3 bg-white shadow-sm border-b border-stone-200">
+  <span class="text-2xl" aria-hidden="true">✏️</span>
+  <div>
+    <h1 class="text-xl font-bold text-stone-800">盲線ドローイング チャレンジ</h1>
+    <p class="text-xs text-stone-500">下を見ずに、見たまま描いてみよう</p>
+  </div>
+</header>
+
+<main class="flex flex-col lg:flex-row gap-6 p-6 w-full max-w-5xl flex-1" role="main">
+
+  <!-- Left: Controls -->
+  <aside class="lg:w-64 flex-shrink-0 flex flex-col gap-4" aria-label="設定パネル">
+
+    <section class="bg-white rounded-2xl shadow p-4 flex flex-col gap-3" aria-labelledby="settings-title">
+      <h2 id="settings-title" class="font-bold text-stone-700 text-sm uppercase tracking-wide">設定</h2>
+
+      <div>
+        <label class="text-xs text-stone-500 font-semibold block mb-1">難易度</label>
+        <div class="flex gap-1 flex-wrap" role="group" aria-label="難易度選択">
+          <button class="difficulty-btn active px-3 py-1 rounded-full text-sm border border-purple-300 transition" data-level="easy" aria-pressed="true">かんたん</button>
+          <button class="difficulty-btn px-3 py-1 rounded-full text-sm border border-stone-200 text-stone-600 transition" data-level="medium" aria-pressed="false">ふつう</button>
+          <button class="difficulty-btn px-3 py-1 rounded-full text-sm border border-stone-200 text-stone-600 transition" data-level="hard" aria-pressed="false">むずかしい</button>
+        </div>
+      </div>
+
+      <div>
+        <label for="timerDuration" class="text-xs text-stone-500 font-semibold">制限時間: <span id="timerDurationVal">60</span>秒</label>
+        <input type="range" id="timerDuration" min="30" max="120" step="10" value="60"
+          class="w-full mt-1" aria-label="制限時間（秒）">
+      </div>
+
+      <div>
+        <label for="strokeWidth" class="text-xs text-stone-500 font-semibold">線の太さ: <span id="strokeWidthVal">3</span></label>
+        <input type="range" id="strokeWidth" min="1" max="8" value="3"
+          class="w-full mt-1" aria-label="描画線の太さ">
+      </div>
+
+      <div>
+        <label for="strokeColor" class="text-xs text-stone-500 font-semibold">線の色</label>
+        <input type="color" id="strokeColor" value="#1a1a2e"
+          class="w-full h-8 rounded cursor-pointer border border-stone-200 mt-1" aria-label="描画色">
+      </div>
+    </section>
+
+    <section class="bg-white rounded-2xl shadow p-4 flex flex-col gap-2" aria-labelledby="action-title">
+      <h2 id="action-title" class="font-bold text-stone-700 text-sm uppercase tracking-wide">操作</h2>
+      <button id="btnStart" class="btn-primary rounded-xl py-2 text-sm font-bold transition" aria-label="チャレンジ開始">
+        スタート
+      </button>
+      <button id="btnNext" class="bg-amber-500 hover:bg-amber-400 text-white rounded-xl py-2 text-sm font-bold transition hidden" aria-label="次のお題">
+        次のお題
+      </button>
+      <button id="btnClear" class="bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl py-2 text-sm transition" aria-label="描画をクリア">
+        描画クリア
+      </button>
+    </section>
+
+    <!-- Hints -->
+    <section id="hintPanel" class="bg-amber-50 border border-amber-200 rounded-2xl p-4 hidden" aria-labelledby="hint-title">
+      <h2 id="hint-title" class="font-bold text-amber-800 text-sm mb-2">観察のヒント</h2>
+      <p id="hintText" class="text-xs text-amber-700 leading-relaxed"></p>
+    </section>
+
+    <!-- Stats -->
+    <section class="bg-white rounded-2xl shadow p-4" aria-labelledby="stats-title">
+      <h2 id="stats-title" class="font-bold text-stone-700 text-sm uppercase tracking-wide mb-2">記録</h2>
+      <p class="text-xs text-stone-500">完了数: <span id="completedCount" class="font-bold text-stone-800">0</span></p>
+      <p class="text-xs text-stone-500 mt-1">お題カテゴリ: <span id="currentCategory" class="font-bold text-stone-800">—</span></p>
+    </section>
+  </aside>
+
+  <!-- Right: Canvas Area -->
+  <div class="flex-1 flex flex-col gap-3">
+
+    <!-- Timer + Label -->
+    <div class="flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <svg width="56" height="56" viewBox="0 0 56 56" role="img" aria-label="タイマー">
+          <circle cx="28" cy="28" r="24" fill="none" stroke="#e2e8f0" stroke-width="4"/>
+          <circle id="timerRing" cx="28" cy="28" r="24" fill="none" stroke="#7c3aed" stroke-width="4"
+            stroke-dasharray="150.8" stroke-dashoffset="0" stroke-linecap="round"
+            transform="rotate(-90 28 28)" class="timer-ring"/>
+          <text id="timerText" x="28" y="33" text-anchor="middle" font-size="14" font-weight="bold" fill="#374151">60</text>
+        </svg>
+        <div>
+          <p id="statusLabel" class="font-bold text-stone-700">スタートを押してください</p>
+          <p id="shapeLabel" class="text-sm text-stone-500">お題: —</p>
+        </div>
+      </div>
+      <div id="coverToggle" class="text-xs text-stone-400 italic">
+        ※ 描画中は手元を見ないでください
+      </div>
+    </div>
+
+    <!-- Canvas Stack -->
+    <div class="relative bg-stone-50 rounded-2xl overflow-hidden shadow-inner border border-stone-200"
+         style="height: 480px;">
+      <!-- Silhouette -->
+      <canvas id="silhouetteCanvas" width="700" height="480"
+        class="absolute inset-0 w-full h-full" aria-hidden="true"></canvas>
+      <!-- Drawing -->
+      <canvas id="drawCanvas" width="700" height="480"
+        class="absolute inset-0 w-full h-full"
+        aria-label="描画キャンバス" tabindex="0" role="img"></canvas>
+      <!-- Overlay when not started -->
+      <div id="overlay" class="absolute inset-0 flex items-center justify-center bg-stone-100/80 rounded-2xl">
+        <p class="text-stone-400 text-lg font-light">スタートを押すとお題が表示されます</p>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+// ---- Silhouette Definitions ----
+const shapes = {
+  easy: [
+    { name: '円', category: '幾何学', hint: '中心から均等な距離を意識して。始点と終点をつなぐ。', draw: (ctx, w, h) => {
+      ctx.beginPath(); ctx.arc(w/2, h/2, Math.min(w,h)*0.3, 0, Math.PI*2); ctx.fill();
+    }},
+    { name: '正方形', category: '幾何学', hint: '4辺の長さを等しく。角は直角を意識。', draw: (ctx, w, h) => {
+      const s = Math.min(w,h)*0.5; ctx.fillRect(w/2-s/2, h/2-s/2, s, s);
+    }},
+    { name: '三角形', category: '幾何学', hint: '3点を定め、各辺をゆっくり一本線で。', draw: (ctx, w, h) => {
+      ctx.beginPath(); ctx.moveTo(w/2, h*0.15); ctx.lineTo(w*0.8, h*0.8); ctx.lineTo(w*0.2, h*0.8); ctx.closePath(); ctx.fill();
+    }},
+    { name: '星', category: '幾何学', hint: '5つの頂点を等間隔に。内側の角も意識。', draw: (ctx, w, h) => {
+      ctx.beginPath(); for (let i=0; i<10; i++) {
+        const r = i%2===0 ? Math.min(w,h)*0.38 : Math.min(w,h)*0.16;
+        const a = (i*Math.PI/5) - Math.PI/2;
+        if(i===0) ctx.moveTo(w/2+r*Math.cos(a), h/2+r*Math.sin(a));
+        else ctx.lineTo(w/2+r*Math.cos(a), h/2+r*Math.sin(a));
+      } ctx.closePath(); ctx.fill();
+    }},
+  ],
+  medium: [
+    { name: 'ハート', category: '形', hint: '左右対称を意識。上部の丸みと下部の尖りに注目。', draw: (ctx, w, h) => {
+      ctx.beginPath(); ctx.moveTo(w/2, h*0.72);
+      ctx.bezierCurveTo(w*0.05, h*0.45, w*0.05, h*0.2, w/2, h*0.35);
+      ctx.bezierCurveTo(w*0.95, h*0.2, w*0.95, h*0.45, w/2, h*0.72);
+      ctx.fill();
+    }},
+    { name: '家', category: '建物', hint: '屋根の三角形と胴体の四角形を分けて観察。', draw: (ctx, w, h) => {
+      ctx.fillRect(w*0.25, h*0.45, w*0.5, h*0.38);
+      ctx.beginPath(); ctx.moveTo(w*0.15, h*0.45); ctx.lineTo(w/2, h*0.15); ctx.lineTo(w*0.85, h*0.45); ctx.closePath(); ctx.fill();
+    }},
+    { name: '魚', category: '動物', hint: '胴体の楕円と尾びれのV字、鰭の曲線に注目。', draw: (ctx, w, h) => {
+      ctx.beginPath(); ctx.ellipse(w*0.42, h/2, w*0.3, h*0.22, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(w*0.72, h*0.3); ctx.lineTo(w*0.9, h*0.18); ctx.lineTo(w*0.9, h*0.82); ctx.lineTo(w*0.72, h*0.7); ctx.closePath(); ctx.fill();
+    }},
+    { name: '木', category: '自然', hint: '三段の三角形と幹の長方形。各段の幅の差に注目。', draw: (ctx, w, h) => {
+      [[0.6,0.85,0.55],[0.45,0.7,0.5],[0.3,0.55,0.45]].forEach(([y1,y2,hw]) => {
+        ctx.beginPath(); ctx.moveTo(w/2-hw*w, h*y2); ctx.lineTo(w/2, h*y1); ctx.lineTo(w/2+hw*w, h*y2); ctx.closePath(); ctx.fill();
+      }); ctx.fillRect(w*0.44, h*0.85, w*0.12, h*0.1);
+    }},
+  ],
+  hard: [
+    { name: '猫', category: '動物', hint: '耳の三角形、顔の輪郭、ひげの線。細部よりも全体の形を追う。', draw: (ctx, w, h) => {
+      ctx.beginPath(); ctx.ellipse(w/2, h*0.48, w*0.28, h*0.28, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(w*0.3, h*0.25); ctx.lineTo(w*0.24, h*0.1); ctx.lineTo(w*0.42, h*0.22); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(w*0.7, h*0.25); ctx.lineTo(w*0.76, h*0.1); ctx.lineTo(w*0.58, h*0.22); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(w/2, h*0.58); ctx.bezierCurveTo(w*0.35, h*0.65, w*0.28, h*0.8, w*0.25, h*0.92); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(w/2, h*0.58); ctx.bezierCurveTo(w*0.65, h*0.65, w*0.72, h*0.8, w*0.75, h*0.92); ctx.stroke();
+    }},
+    { name: '自転車', category: '乗り物', hint: '2つの円、フレームの三角形、ハンドル・サドルの直線。', draw: (ctx, w, h) => {
+      ctx.beginPath(); ctx.arc(w*0.25, h*0.6, h*0.22, 0, Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(w*0.75, h*0.6, h*0.22, 0, Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(w*0.25,h*0.6); ctx.lineTo(w*0.5,h*0.3); ctx.lineTo(w*0.75,h*0.6); ctx.moveTo(w*0.5,h*0.3); ctx.lineTo(w*0.5,h*0.6); ctx.lineTo(w*0.25,h*0.6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(w*0.42,h*0.22); ctx.lineTo(w*0.58,h*0.22); ctx.moveTo(w*0.5,h*0.22); ctx.lineTo(w*0.5,h*0.3); ctx.stroke();
+    }},
+    { name: '手（開いた）', category: '体', hint: '指5本の長さの違い、手のひらの台形。各指の関節も意識。', draw: (ctx, w, h) => {
+      const fingers = [[0.25,0.15],[0.37,0.08],[0.5,0.06],[0.63,0.1],[0.75,0.2]];
+      ctx.beginPath(); ctx.moveTo(w*0.2, h*0.85);
+      fingers.forEach(([fx,fy]) => { ctx.lineTo(w*fx, h*fy); });
+      ctx.lineTo(w*0.8, h*0.85); ctx.closePath(); ctx.fill();
+    }},
+  ]
+};
+
+const hints = {
+  easy: '幾何学的な形に集中。輪郭のカーブや角の位置を目で追いながらゆっくり描きましょう。',
+  medium: '複合的な形を一筆で。全体のシルエットを捉え、細部は後から付け加えるイメージで。',
+  hard: '複雑な形こそ盲線ドローイングの醍醐味。失敗を恐れず、感覚だけを頼りに描き続けましょう。'
+};
+
+// ---- State ----
+let difficulty = 'easy';
+let duration = 60;
+let remaining = 60;
+let timerId = null;
+let isRunning = false;
+let isDrawing = false;
+let lastX = 0, lastY = 0;
+let completed = 0;
+let currentShape = null;
+
+const sCanvas = document.getElementById('silhouetteCanvas');
+const sCtx = sCanvas.getContext('2d');
+const dCanvas = document.getElementById('drawCanvas');
+const dCtx = dCanvas.getContext('2d');
+const SW = sCanvas.width, SH = sCanvas.height;
+
+// ---- Timer Ring ----
+const CIRCUM = 2 * Math.PI * 24;
+const timerRing = document.getElementById('timerRing');
+const timerText = document.getElementById('timerText');
+
+function updateRing(rem, total) {
+  const frac = rem / total;
+  timerRing.style.strokeDashoffset = (CIRCUM * (1 - frac)).toFixed(2);
+  timerRing.setAttribute('stroke', rem < 10 ? '#ef4444' : '#7c3aed');
+  timerText.textContent = rem;
+}
+
+// ---- Shape Rendering ----
+function drawShape(shape) {
+  sCtx.clearRect(0, 0, SW, SH);
+  sCtx.fillStyle = 'rgba(100,120,180,0.18)';
+  sCtx.strokeStyle = 'rgba(80,100,160,0.35)';
+  sCtx.lineWidth = 2;
+  shape.draw(sCtx, SW, SH);
+}
+
+function pickShape() {
+  const pool = shapes[difficulty];
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+// ---- Controls ----
+document.querySelectorAll('.difficulty-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    difficulty = btn.dataset.level;
+    document.querySelectorAll('.difficulty-btn').forEach(b => {
+      b.classList.remove('active');
+      b.setAttribute('aria-pressed', 'false');
+      b.classList.add('border-stone-200','text-stone-600');
+      b.classList.remove('border-purple-300');
+    });
+    btn.classList.add('active');
+    btn.setAttribute('aria-pressed', 'true');
+    btn.classList.remove('border-stone-200','text-stone-600');
+    btn.classList.add('border-purple-300');
+    document.getElementById('hintText').textContent = hints[difficulty];
+  });
+});
+
+document.getElementById('timerDuration').addEventListener('input', function() {
+  duration = parseInt(this.value);
+  document.getElementById('timerDurationVal').textContent = duration;
+  if (!isRunning) { remaining = duration; updateRing(remaining, duration); timerText.textContent = duration; }
+});
+
+document.getElementById('strokeWidth').addEventListener('input', function() {
+  document.getElementById('strokeWidthVal').textContent = this.value;
+});
+
+document.getElementById('btnStart').addEventListener('click', startChallenge);
+document.getElementById('btnNext').addEventListener('click', nextShape);
+document.getElementById('btnClear').addEventListener('click', clearDrawing);
+
+function startChallenge() {
+  clearDrawing();
+  currentShape = pickShape();
+  drawShape(currentShape);
+  document.getElementById('shapeLabel').textContent = `お題: ${currentShape.name}`;
+  document.getElementById('currentCategory').textContent = currentShape.category;
+  document.getElementById('statusLabel').textContent = '描いてください！（手元を見ずに）';
+  document.getElementById('overlay').classList.add('hidden');
+  document.getElementById('btnStart').classList.add('hidden');
+  document.getElementById('btnNext').classList.add('hidden');
+  document.getElementById('hintPanel').classList.add('hidden');
+  remaining = duration;
+  updateRing(remaining, duration);
+  isRunning = true;
+  timerId = setInterval(tick, 1000);
+}
+
+function tick() {
+  remaining--;
+  updateRing(remaining, duration);
+  if (remaining <= 0) finishChallenge();
+}
+
+function finishChallenge() {
+  clearInterval(timerId);
+  isRunning = false;
+  completed++;
+  document.getElementById('completedCount').textContent = completed;
+  document.getElementById('statusLabel').textContent = '完了！観察してみましょう';
+  document.getElementById('hintText').textContent = currentShape ? currentShape.hint : '';
+  document.getElementById('hintPanel').classList.remove('hidden');
+  document.getElementById('btnStart').classList.remove('hidden');
+  document.getElementById('btnNext').classList.remove('hidden');
+  updateRing(0, duration);
+}
+
+function nextShape() {
+  clearInterval(timerId);
+  isRunning = false;
+  clearDrawing();
+  startChallenge();
+}
+
+function clearDrawing() {
+  dCtx.clearRect(0, 0, dCanvas.width, dCanvas.height);
+}
+
+// ---- Drawing ----
+function getPos(e, canvas) {
+  const rect = canvas.getBoundingClientRect();
+  const sx = canvas.width / rect.width, sy = canvas.height / rect.height;
+  if (e.touches) {
+    return { x: (e.touches[0].clientX - rect.left) * sx, y: (e.touches[0].clientY - rect.top) * sy };
+  }
+  return { x: (e.clientX - rect.left) * sx, y: (e.clientY - rect.top) * sy };
+}
+
+dCanvas.addEventListener('mousedown', e => {
+  if (!isRunning) return;
+  isDrawing = true;
+  const p = getPos(e, dCanvas);
+  lastX = p.x; lastY = p.y;
+});
+dCanvas.addEventListener('mousemove', e => {
+  if (!isDrawing || !isRunning) return;
+  const p = getPos(e, dCanvas);
+  dCtx.beginPath();
+  dCtx.moveTo(lastX, lastY);
+  dCtx.lineTo(p.x, p.y);
+  dCtx.strokeStyle = document.getElementById('strokeColor').value;
+  dCtx.lineWidth = parseInt(document.getElementById('strokeWidth').value);
+  dCtx.lineCap = 'round';
+  dCtx.lineJoin = 'round';
+  dCtx.stroke();
+  lastX = p.x; lastY = p.y;
+});
+dCanvas.addEventListener('mouseup', () => isDrawing = false);
+dCanvas.addEventListener('mouseleave', () => isDrawing = false);
+
+dCanvas.addEventListener('touchstart', e => { e.preventDefault(); if (!isRunning) return; isDrawing = true; const p = getPos(e, dCanvas); lastX = p.x; lastY = p.y; }, {passive:false});
+dCanvas.addEventListener('touchmove', e => { e.preventDefault(); if (!isDrawing || !isRunning) return; const p = getPos(e, dCanvas); dCtx.beginPath(); dCtx.moveTo(lastX, lastY); dCtx.lineTo(p.x, p.y); dCtx.strokeStyle = document.getElementById('strokeColor').value; dCtx.lineWidth = parseInt(document.getElementById('strokeWidth').value); dCtx.lineCap = 'round'; dCtx.stroke(); lastX = p.x; lastY = p.y; }, {passive:false});
+dCanvas.addEventListener('touchend', () => isDrawing = false);
+
+// Init ring
+updateRing(60, 60);
+</script>
+</body>
+</html>
